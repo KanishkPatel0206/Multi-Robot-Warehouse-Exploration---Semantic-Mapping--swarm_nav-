@@ -1,0 +1,67 @@
+{
+  "metadata": {
+    "last_updated": "2026-07-06T18:15:08.819647+05:30",
+    "contributing_robots": [
+      "robot2",
+      "robot1"
+    ]
+  },
+  "detections": {
+    "eb_cardboard_box": [
+      {
+        "robot_id": "robot2",
+        "x": 2.073,
+        "y": 0.0,
+        "yaw": 0.0,
+        "confidence": 0.934,
+        "lidar_dist": 2.0,
+        "bearing_deg": null,
+        "rel_x": null,
+        "rel_y": null,
+        "dist_source": "depth",
+        "timestamp": "2026-07-06T18:15:07.315568+05:30"
+      },
+      {
+        "robot_id": "robot1",
+        "x": 1.064,
+        "y": 0.355,
+        "yaw": 0.0,
+        "confidence": 0.595,
+        "lidar_dist": 1.053,
+        "bearing_deg": 19.7,
+        "rel_x": 0.992,
+        "rel_y": 0.355,
+        "dist_source": "lidar",
+        "timestamp": "2026-07-06T18:15:08.819647+05:30"
+      }
+    ],
+    "eb_metal_shelf": [
+      {
+        "robot_id": "robot1",
+        "x": 5.197,
+        "y": 0.52,
+        "yaw": 0.0,
+        "confidence": 0.772,
+        "lidar_dist": 5.15,
+        "bearing_deg": 5.8,
+        "rel_x": 5.124,
+        "rel_y": 0.522,
+        "dist_source": "lidar",
+        "timestamp": "2026-07-02T22:16:49.403179+05:30"
+      },
+      {
+        "robot_id": "robot2",
+        "x": 3.741,
+        "y": 1.853,
+        "yaw": 0.0,
+        "confidence": 0.869,
+        "lidar_dist": 4.109,
+        "bearing_deg": 26.8,
+        "rel_x": 3.668,
+        "rel_y": 1.853,
+        "dist_source": "lidar",
+        "timestamp": "2026-07-03T23:41:52.102209+05:30"
+      }
+    ]
+  }
+}

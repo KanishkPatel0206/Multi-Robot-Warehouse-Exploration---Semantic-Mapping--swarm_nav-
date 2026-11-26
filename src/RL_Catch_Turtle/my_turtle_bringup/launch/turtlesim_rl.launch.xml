@@ -1,0 +1,11 @@
+<launch>
+  <arg name="model_path" default=""/>
+  <node pkg="turtlesim" exec="turtlesim_node" />
+  <node pkg="turtlesim_node" exec="rl_controller">
+    <param from="$(find-pkg-share my_turtle_bringup)/config/rl.yaml"/>
+    <param name="model_path" value="$(var model_path)"/>
+  </node>
+  <node pkg="turtlesim_node" exec="spawner">
+    <param from="$(find-pkg-share my_turtle_bringup)/config/rl.yaml"/>
+  </node>
+</launch>

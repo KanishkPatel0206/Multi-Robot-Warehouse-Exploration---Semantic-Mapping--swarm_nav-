@@ -1,0 +1,13 @@
+/rl_turtle_controller:
+  ros__parameters:
+    # Supplied by the launch argument; use an absolute path when launching.
+    model_path: ""
+    control_frequency: 10.0
+    max_linear_speed: 2.0
+    max_angular_speed: 4.0
+    catch_radius: 0.5
+
+/turtle_spawner:
+  ros__parameters:
+    turtle_name_prefix: "rl_target_"
+    spawn_frequency: 1.0

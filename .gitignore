@@ -1,0 +1,17 @@
+# ROS 2 colcon workspace artifacts
+build/
+install/
+log/
+
+# Python cache & packaging
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+
+# Editor / OS clutter
+.DS_Store
+*.swp
+*.swo
+.vscode/
+

@@ -1,0 +1,46 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>swarm_nav</name>
+  <version>0.0.1</version>
+  <description>Multi-robot swarm navigation for warehouse exploration with Gazebo Classic</description>
+  <maintainer email="kanishknp02@gmail.com">root</maintainer>
+  <license>Apache-2.0</license>
+
+  <!-- Core ROS nav deps (unchanged) -->
+  <depend>rclpy</depend>
+  <depend>gazebo_ros</depend>
+  <depend>turtlebot3_gazebo</depend>
+  <depend>turtlebot3_description</depend>
+  <depend>nav2_bringup</depend>
+  <depend>slam_toolbox</depend>
+  <depend>tf2_ros</depend>
+  <depend>sensor_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>std_msgs</depend>
+
+  <!-- Vision deps — added for yolo_vision_node + vision_memory_node -->
+  <depend>cv_bridge</depend>
+  <!-- ultralytics (YOLOv8) and redis are Python packages installed via pip;
+       they do not have ROS packages so they are not listed here. -->
+
+  <!-- world_object_mapper_node + vision_swarm.launch.py:
+       launch file parses multirobot_map_merge/config/params.yaml
+       directly so world-frame static transforms never drift out of
+       sync with map_merge's own init poses. -->
+  <exec_depend>python3-yaml</exec_depend>
+
+  <exec_depend>my_world</exec_depend>
+  <exec_depend>explore_lite</exec_depend>
+  <exec_depend>multirobot_map_merge</exec_depend>
+
+  <test_depend>ament_copyright</test_depend>
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
