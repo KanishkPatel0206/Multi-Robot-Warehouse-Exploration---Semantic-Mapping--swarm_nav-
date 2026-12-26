@@ -28,6 +28,7 @@ that scenario isn't handled here and would need a follow-up that
 publishes the *estimated* transform dynamically instead.
 """
 
+import os
 import yaml
 
 from launch import LaunchDescription
@@ -35,9 +36,9 @@ from launch_ros.actions import Node
 from ament_index_python.packages import get_package_share_directory
 
 ROBOTS           = ['robot1', 'robot2']
-MODEL_PATH       = '/home/kanishk/ros2_ws/best.pt'
-JSON_OUTPUT_PATH = '/home/kanishk/ros2_ws/warehouse_objects.json'
-WORLD_JSON_PATH  = '/home/kanishk/ros2_ws/world_objects.json'
+MODEL_PATH       = os.path.expanduser('~/ros2_ws/best.pt')
+JSON_OUTPUT_PATH = os.path.expanduser('~/ros2_ws/warehouse_objects.json')
+WORLD_JSON_PATH  = os.path.expanduser('~/ros2_ws/world_objects.json')
 
 MAP_MERGE_PARAMS_PATH = (
     get_package_share_directory('multirobot_map_merge')

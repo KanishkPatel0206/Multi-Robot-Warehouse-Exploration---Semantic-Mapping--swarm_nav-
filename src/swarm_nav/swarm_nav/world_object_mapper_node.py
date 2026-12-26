@@ -42,6 +42,8 @@ Design notes
 - The shared file write uses the same flock-based read/merge/write
   pattern as vision_memory_node, so multiple robot processes writing
   concurrently is safe.
+- A new object stays 'confirmed: false' in the file, and is not published,
+  until it has been seen MIN_OBSERVATIONS times.
 - Fused state is also published on a flat (non-namespaced) topic,
   '/world_objects', as a JSON string — so other robots/processes can
   react immediately instead of polling the file.
@@ -79,6 +81,13 @@ CAMERA_OFFSET_X = 0.073   # metres forward along robot heading
 # world frame are treated as the same physical object.
 FUSION_RADIUS_M = 0.6
 
+# Shelves are 1.04 m long, so two robots looking at opposite ends of one shelf
+# can measure points up to a shelf length apart.
+SHELF_FUSION_RADIUS_M = 1.0
+
+# An object is only announced on /world_objects after this many sightings.
+MIN_OBSERVATIONS = 2
+
 WORLD_FRAME = 'world'
 
 
@@ -90,10 +99,12 @@ class WorldObjectMapperNode(Node):
         # ── Parameters ───────────────────────────────────────────────────
         self.declare_parameter(
             'json_output_path',
-            '/home/kanishk/yolo_in_ros2/world_objects.json'
+            os.path.expanduser('~/yolo_in_ros2/world_objects.json')
         )
         self.declare_parameter('robot_id', '')
         self.declare_parameter('fusion_radius_m', FUSION_RADIUS_M)
+        self.declare_parameter('shelf_fusion_radius_m', SHELF_FUSION_RADIUS_M)
+        self.declare_parameter('min_observations', MIN_OBSERVATIONS)
         # NOTE: do NOT declare 'use_sim_time' — built-in ROS 2 parameter.
 
         self.json_output_path = (
@@ -104,6 +115,9 @@ class WorldObjectMapperNode(Node):
             self.get_parameter('fusion_radius_m')
                 .get_parameter_value().double_value
         )
+
+        self.shelf_fusion_radius_m = self.get_parameter('shelf_fusion_radius_m').value
+        self.min_observations = self.get_parameter('min_observations').value
 
         ns = self.get_namespace()
         self.ns = '' if ns == '/' else ns.lstrip('/')
@@ -119,7 +133,8 @@ class WorldObjectMapperNode(Node):
         # ── State ────────────────────────────────────────────────────────
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
-        self._last_write: dict[str, float] = {}
+        # Recent sightings per class: [(time, x, y)]
+        self._recent: dict[str, list] = {}
 
         # ── Subscriptions — relative topic, resolves to '{ns}/yolo_raw' ──
         self.create_subscription(
@@ -156,10 +171,6 @@ class WorldObjectMapperNode(Node):
 
         obj_name = det.get('class', 'unknown')
 
-        now = time.monotonic()
-        if now - self._last_write.get(obj_name, 0.0) < DEDUP_COOLDOWN_S:
-            return
-
         # ── Distance: LiDAR preferred, depth cam fallback already baked
         #    into the upstream message via 'lidar_dist' / null handling.
         #    world_object_mapper trusts whatever yolo_vision_node measured;
@@ -194,6 +205,16 @@ class WorldObjectMapperNode(Node):
         world_x = cam_x + distance * math.cos(obj_heading)
         world_y = cam_y + distance * math.sin(obj_heading)
 
+        # Cooldown per PLACE, not per class: with several shelves in view, a
+        # per-class cooldown recorded one of them and ignored the others.
+        now = time.monotonic()
+        recent = [r for r in self._recent.get(obj_name, [])
+                  if now - r[0] < DEDUP_COOLDOWN_S]
+        self._recent[obj_name] = recent
+        if any(math.hypot(x - world_x, y - world_y) <= self._radius(obj_name)
+               for _, x, y in recent):
+            return
+
         confidence = det.get('confidence', 0.0)
         now_dt = datetime.now().astimezone().isoformat()
 
@@ -205,9 +226,13 @@ class WorldObjectMapperNode(Node):
             timestamp=now_dt,
         )
 
-        self._last_write[obj_name] = now
+        recent.append((now, world_x, world_y))
 
     # ── Helpers ──────────────────────────────────────────────────────────────
+
+    def _radius(self, obj_name):
+        return (self.shelf_fusion_radius_m if 'shelf' in obj_name
+                else self.fusion_radius_m)
 
     def _lookup_world_pose(self):
         """
@@ -278,7 +303,8 @@ class WorldObjectMapperNode(Node):
                         data['metadata']['contributing_robots'].append(self.robot_id)
 
                     instances = data['objects'].setdefault(obj_name, [])
-                    fused = self._find_fusion_match(instances, world_x, world_y)
+                    fused = self._find_fusion_match(
+                        instances, world_x, world_y, self._radius(obj_name))
 
                     if fused is not None:
                         self._merge_into_instance(
@@ -304,21 +330,25 @@ class WorldObjectMapperNode(Node):
                         data['metadata']['next_instance_index'][obj_name] = next_idx + 1
                         out_instance = new_instance
 
+                    out_instance['confirmed'] = (
+                        out_instance['observations'] >= self.min_observations)
+
                     f.seek(0)
                     f.truncate()
                     json.dump(data, f, indent=2)
                 finally:
                     fcntl.flock(f, fcntl.LOCK_UN)
 
-            self._publish_world_object(obj_name, out_instance)
+            if out_instance['confirmed']:
+                self._publish_world_object(obj_name, out_instance)
 
         except Exception as exc:
             self.get_logger().error(f'world_objects.json write failed: {exc}')
 
-    def _find_fusion_match(self, instances, x, y):
-        """Return the nearest existing instance within fusion_radius_m, or None."""
+    def _find_fusion_match(self, instances, x, y, radius):
+        """Return the nearest existing instance within radius, or None."""
         best = None
-        best_dist = self.fusion_radius_m
+        best_dist = radius
         for inst in instances:
             d = math.hypot(inst['x'] - x, inst['y'] - y)
             if d <= best_dist:

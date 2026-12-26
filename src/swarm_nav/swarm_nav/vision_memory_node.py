@@ -64,7 +64,7 @@ class VisionMemoryNode(Node):
         # ── Parameters ────────────────────────────────────────────────────
         self.declare_parameter(
             'json_output_path',
-            '/home/kanishk/yolo_in_ros2/warehouse_objects.json'
+            os.path.expanduser('~/yolo_in_ros2/warehouse_objects.json')
         )
         self.declare_parameter('use_redis', False)
         self.declare_parameter('robot_id',  '')

@@ -34,7 +34,8 @@ CLASS_NAME_MAP = {
 }
 
 CONFIDENCE_THRESHOLD = 0.5
-CAMERA_HFOV          = 1.047
+CAMERA_HFOV          = 1.047   # default; set the 'camera_hfov' parameter per robot
+SIZE_TOLERANCE       = 0.30    # allowed gap between LiDAR distance and size-based distance
 IMAGE_WIDTH          = 640
 
 
@@ -47,9 +48,20 @@ class YoloVisionNode(Node):
         ns = self.get_namespace()
         self.ns = '' if ns == '/' else ns.lstrip('/')
 
-        self.declare_parameter('model_path',  '/home/kanishk/ros2_ws/best.pt')
+        self.declare_parameter('model_path',  os.path.expanduser('~/ros2_ws/best.pt'))
         self.declare_parameter('device',      'cpu')
         self.declare_parameter('frame_skip',  1)
+        self.declare_parameter('camera_hfov', CAMERA_HFOV)
+        # Real object heights in metres, used to check the LiDAR distance
+        # against how big the object looks. 0.0 = no check for that class.
+        self.declare_parameter('height_shelf',         1.605)
+        self.declare_parameter('height_cardboard_box', 0.0)
+        self.declare_parameter('height_office_chair',  0.955)
+        self.camera_hfov = self.get_parameter('camera_hfov').value
+        self.heights = {
+            c: self.get_parameter(f'height_{c}').value
+            for c in ('shelf', 'cardboard_box', 'office_chair')
+        }
 
         model_path = self.get_parameter('model_path').get_parameter_value().string_value
         device     = self.get_parameter('device').get_parameter_value().string_value
@@ -129,7 +141,9 @@ class YoloVisionNode(Node):
                 u_center = int((x1 + x2) / 2)
                 v_center = int((y1 + y2) / 2)
 
-                distance, bearing, rel_x, rel_y = self._lidar_distance(u_center, img_w)
+                distance, bearing, rel_x, rel_y = self._lidar_distance(
+                    u_center, img_w, img_h, (x1, y1, x2, y2),
+                    self.heights.get(original_name, 0.0))
 
                 detection_data = {
                     'class':       output_name,
@@ -188,27 +202,56 @@ class YoloVisionNode(Node):
                 f'Debug image publish failed: {e}\n{traceback.format_exc()}'
             )
 
-    def _lidar_distance(self, u_pixel: int, img_width: int):
-        if self.latest_scan is None:
-            return None, None, None, None
+    def _lidar_distance(self, u_pixel, img_width, img_height, bbox, real_height):
+        """
+        LiDAR distance to a detected object, or Nones if it can't be trusted.
+
+        The LiDAR hits whatever is nearest at that angle. For a box seen
+        THROUGH an open shelf that is the shelf, not the box. So the reading
+        is compared with the distance implied by the object's apparent size.
+        If they disagree, other beams across the object are tried; if none
+        fits, no distance is reported rather than a wrong one.
+        """
+        nothing = (None, None, None, None)
         scan = self.latest_scan
-        normalised = (u_pixel - img_width / 2.0) / (img_width / 2.0)
-        bearing    = -normalised * (CAMERA_HFOV / 2.0)
-        if not (scan.angle_min <= bearing <= scan.angle_max):
-            return None, None, None, None
-        index      = int((bearing - scan.angle_min) / scan.angle_increment)
-        num_ranges = len(scan.ranges)
-        if not (0 <= index < num_ranges):
-            return None, None, None, None
-        window_idx = max(1, int(math.radians(2.0) / scan.angle_increment))
-        lo = max(0, index - window_idx)
-        hi = min(num_ranges - 1, index + window_idx)
-        valid = [r for r in scan.ranges[lo:hi + 1]
-                 if scan.range_min < r < scan.range_max
-                 and not math.isnan(r) and not math.isinf(r)]
-        if not valid:
-            return None, None, None, None
-        distance = float(np.median(valid))
+        if scan is None or not scan.ranges:
+            return nothing
+
+        focal = (img_width / 2.0) / math.tan(self.camera_hfov / 2.0)
+
+        def to_bearing(u):
+            return math.atan((img_width / 2.0 - u) / focal)
+
+        ranges = np.asarray(scan.ranges, dtype=float)
+        angles = scan.angle_min + np.arange(len(ranges)) * scan.angle_increment
+        # Works for scans given as -pi..pi and as 0..2pi
+        angles = np.arctan2(np.sin(angles), np.cos(angles))
+        usable = (np.isfinite(ranges)
+                  & (ranges > scan.range_min) & (ranges < scan.range_max))
+
+        x1, y1, x2, y2 = bbox
+        if real_height > 0.0 and y2 > y1:
+            expected = focal * real_height / (y2 - y1)
+            # Cut off by the picture's edge: the object is really taller than
+            # it looks, so 'expected' is only an upper limit.
+            cut_off = y1 <= 2 or y2 >= img_height - 2
+            fits = ranges <= expected * (1.0 + SIZE_TOLERANCE)
+            if not cut_off:
+                fits &= ranges >= expected * (1.0 - SIZE_TOLERANCE)
+        else:
+            fits = np.ones(len(ranges), dtype=bool)
+
+        bearing = to_bearing(u_pixel)
+        centre = usable & (np.abs(angles - bearing) <= math.radians(2.0))
+        across = (usable & fits
+                  & (angles <= to_bearing(x1)) & (angles >= to_bearing(x2)))
+
+        if np.any(centre & fits):
+            distance = float(np.median(ranges[centre & fits]))
+        elif real_height > 0.0 and np.any(across):
+            distance = float(np.median(ranges[across]))
+        else:
+            return nothing
         return distance, bearing, distance * math.cos(bearing), distance * math.sin(bearing)
 
     def _class_color(self, class_id: int):
